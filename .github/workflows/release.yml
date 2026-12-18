@@ -1,0 +1,210 @@
+name: Release packages
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Install nfpm
+        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.0
+      - name: Build packages
+        run: |
+          sed -i "s/^version:.*/version: ${GITHUB_REF_NAME#v}/" nfpm.yaml
+          mkdir -p dist
+          "$(go env GOPATH)/bin/nfpm" package -p deb -t dist/
+          "$(go env GOPATH)/bin/nfpm" package -p archlinux -t dist/
+      - name: Upload deb artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: deb-package
+          path: dist/*.deb
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat << 'EOF' > /tmp/release-notes.md
+          ### Install via APT (Debian / Kali / Ubuntu)
+
+          Add the GPG key and APT repository to `/etc/apt/sources.list.d/mdread.list`, then install:
+
+          ```bash
+          sudo mkdir -p /etc/apt/keyrings
+          curl -fsSL https://ben-slates.github.io/mdread/mdread.gpg | sudo tee /etc/apt/keyrings/mdread.gpg > /dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/mdread.gpg] https://ben-slates.github.io/mdread stable main" | sudo tee /etc/apt/sources.list.d/mdread.list > /dev/null
+          sudo apt update
+          sudo apt install mdread
+          ```
+
+          Upgrade later with:
+
+          ```bash
+          sudo apt update && sudo apt upgrade
+          ```
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/* -F /tmp/release-notes.md --generate-notes
+
+  apt:
+    needs: release
+    if: always() && (needs.release.result == 'success' || needs.release.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # Configure this environment with required reviewers and store the APT
+    # signing key and passphrase as environment secrets.
+    environment: apt-signing
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install APT tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev apt-utils
+
+      - name: Include newly built deb artifact
+        if: needs.release.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: deb-package
+          path: apt-repo/pool/main/m/mdread
+
+      - name: Download release deb packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p apt-repo/pool/main/m/mdread
+          for tag in $(gh release list -R "$REPO" --limit 100 --json tagName -q '.[].tagName'); do
+            gh release download "$tag" -R "$REPO" -p "*.deb" -D apt-repo/pool/main/m/mdread --skip-existing || true
+          done
+
+      - name: Verify deb package provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          assets_file=$(mktemp)
+          expected_names=$(mktemp)
+          local_names=$(mktemp)
+          trap 'rm -f "$assets_file" "$expected_names" "$local_names"' EXIT
+
+          gh api --paginate "repos/$REPO/releases?per_page=100" \
+            --jq '.[].assets[] | select(.name | endswith(".deb")) | [(.name), (.digest // "")] | @tsv' \
+            > "$assets_file"
+
+          if awk -F '\t' '$2 == "" { print "Missing SHA256 digest for release asset: " $1 > "/dev/stderr"; bad=1 } END { exit bad }' "$assets_file"; then
+            :
+          else
+            exit 1
+          fi
+
+          awk -F '\t' '{
+            digest = $2
+            sub(/^sha256:/, "", digest)
+            if (length(digest) != 64 || digest !~ /^[0-9a-f]+$/) {
+              print "Unexpected digest format for release asset: " $1 > "/dev/stderr"
+              exit 1
+            }
+            print digest "  " $1
+          }' "$assets_file" > /tmp/deb-digests.sha256
+
+          cut -f1 "$assets_file" | sort > "$expected_names"
+          (
+            cd apt-repo/pool/main/m/mdread
+            find . -maxdepth 1 -type f -name '*.deb' -printf '%f\n' | sort > "$local_names"
+            diff -u "$expected_names" "$local_names"
+            sha256sum -c /tmp/deb-digests.sha256
+          )
+
+      - name: Generate and sign APT repository metadata
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+        run: |
+          cd apt-repo
+          for arch in all amd64 arm64 armhf i386; do
+            mkdir -p "dists/stable/main/binary-$arch"
+            dpkg-scanpackages --multiversion pool/main > "dists/stable/main/binary-$arch/Packages"
+            gzip -9c "dists/stable/main/binary-$arch/Packages" > "dists/stable/main/binary-$arch/Packages.gz"
+          done
+
+          cat << 'EOF' > /tmp/apt-ftparchive.conf
+          APT::FTPArchive::Release {
+            Origin "mdread";
+            Label "mdread";
+            Suite "stable";
+            Codename "stable";
+            Architectures "all amd64 arm64 armhf i386";
+            Components "main";
+            Description "APT repository for mdread";
+          };
+          EOF
+
+          apt-ftparchive -c /tmp/apt-ftparchive.conf release dists/stable > /tmp/Release
+          mv /tmp/Release dists/stable/Release
+
+          export GNUPGHOME="$(mktemp -d)"
+          chmod 700 "$GNUPGHOME"
+          printf '%s\n' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
+          printf '%s\n' "$APT_GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign -o dists/stable/Release.gpg dists/stable/Release
+          printf '%s\n' "$APT_GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --clearsign -o dists/stable/InRelease dists/stable/Release
+          gpg --export > mdread.gpg
+          gpg --armor --export > mdread.asc
+          rm -rf "$GNUPGHOME"
+          cp -r ../docs/index.html ../docs/favicon.svg ../assets .
+          touch .nojekyll
+
+      - name: Package signed APT repository
+        run: tar -C apt-repo -czf apt-repo.tar.gz .
+
+      - name: Upload signed APT repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apt-repo
+          path: apt-repo.tar.gz
+          retention-days: 1
+
+  publish-apt:
+    needs: apt
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed APT repository
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: apt-repo
+
+      - name: Publish APT repository to GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p apt-repo
+          tar -xzf apt-repo.tar.gz -C apt-repo
+          cd apt-repo
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: update APT repository (${GITHUB_REF_NAME:-manual})"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" gh-pages

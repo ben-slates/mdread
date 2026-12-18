@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>mdread — CLI Markdown Reader</title>
+  <meta name="description" content="Fast, clean, interactive terminal Markdown reader with one-click command copying. Install via APT on Debian, Ubuntu, and Kali Linux.">
+  <meta name="keywords" content="mdread, markdown, cli, terminal, tui, apt, debian, ubuntu, kali, clipboard">
+  <meta name="author" content="ben-slates, msaadraj">
+  <meta name="theme-color" content="#0a0c0e">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="mdread — CLI Markdown Reader">
+  <meta property="og:description" content="Fast, clean, interactive terminal Markdown reader with one-click command copying.">
+  <meta property="og:url" content="https://ben-slates.github.io/mdread/">
+  <meta property="og:image" content="https://ben-slates.github.io/mdread/assets/terminal-demo.svg">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="mdread — CLI Markdown Reader">
+  <meta name="twitter:description" content="Fast, clean, interactive terminal Markdown reader with one-click command copying.">
+  <meta name="twitter:image" content="https://ben-slates.github.io/mdread/assets/terminal-demo.svg">
+
+  <link rel="canonical" href="https://ben-slates.github.io/mdread/">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="alternate icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070d0b'/%3E%3Cpath d='M13 44V20h7.2l5.3 10.6L30.8 20H38v24h-6.2V30.4l-4.9 9.2h-2.8l-4.9-9.2V44H13z' fill='%2310b981'/%3E%3Crect x='41' y='38' width='12' height='5.5' rx='1.5' fill='%236ee7b7'/%3E%3C/svg%3E">
+
+  <style>
+    :root {
+      --bg: #0a0c0e;
+      --surface: #111418;
+      --surface-2: #161b21;
+      --border: #232a33;
+      --text: #e6edf3;
+      --text-muted: #8b949e;
+      --accent: #10b981;
+      --accent-hover: #34d399;
+      --radius: 8px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent-hover); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.875em;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: var(--text);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    header.nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(10, 12, 14, 0.9);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 56px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 600;
+      font-size: 0.98rem;
+      color: var(--text);
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img { width: 22px; height: 22px; display: block; }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 0.9rem;
+    }
+    .nav-links a { color: var(--text-muted); }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    .hero {
+      padding: 56px 0 48px;
+    }
+    .eyebrow {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--accent-hover);
+      margin: 0 0 12px;
+      letter-spacing: 0.02em;
+    }
+    .hero h1 {
+      font-size: clamp(1.75rem, 3.6vw, 2.4rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      margin: 0 0 14px;
+    }
+    .hero p.lead {
+      color: var(--text-muted);
+      font-size: 1.02rem;
+      max-width: 620px;
+      margin: 0 0 24px;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 36px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 9px 16px;
+      border-radius: var(--radius);
+      font-size: 0.9rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .btn:hover {
+      text-decoration: none;
+      border-color: #3a4452;
+      background: var(--surface-2);
+    }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #04130d;
+    }
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .media-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+    }
+    .media-box img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 6px;
+    }
+
+    section {
+      padding: 44px 0;
+      border-top: 1px solid var(--border);
+    }
+    h2 {
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      margin: 0 0 6px;
+    }
+    .section-desc {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      margin: 0 0 22px;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 18px;
+    }
+    .tab-btn {
+      font-family: var(--sans);
+      font-size: 0.88rem;
+      font-weight: 500;
+      padding: 9px 14px;
+      border: none;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      margin-bottom: -1px;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .code-block {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+    .code-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 12px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+    .copy-btn {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .copy-btn:hover { border-color: #3a4452; }
+    .copy-btn.copied {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #04130d;
+    }
+    pre {
+      margin: 0;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 0.86rem;
+      line-height: 1.55;
+      color: var(--text);
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .feature {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+    .feature h3 {
+      margin: 0 0 6px;
+      font-size: 0.98rem;
+      font-weight: 600;
+    }
+    .feature p {
+      margin: 0;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      padding: 11px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    tr:last-child th, tr:last-child td { border-bottom: none; }
+    th {
+      color: var(--text-muted);
+      font-weight: 500;
+      width: 32%;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 40px;
+      color: var(--text-muted);
+      font-size: 0.86rem;
+    }
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    @media (max-width: 760px) {
+      .grid-3, .grid-2 { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#">
+        <img src="favicon.svg" alt="mdread">
+        <span>mdread</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#install">Install</a>
+        <a href="#features">Features</a>
+        <a href="#usage">Usage</a>
+        <a href="#apt-repo">APT Repo</a>
+        <a href="https://github.com/ben-slates/mdread" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" style="border-top: none;">
+      <div class="container">
+        <p class="eyebrow">Terminal Markdown Reader &bull; MIT License</p>
+        <h1>Read Markdown in your terminal.<br>Copy commands cleanly.</h1>
+        <p class="lead">
+          mdread is a lightweight CLI Markdown viewer with an interactive <code>[COPY]</code> button on every code block and a numbered command picker, so copied shell commands paste cleanly without box borders or extra indentation.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="#install">Install via APT</a>
+          <a class="btn" href="https://github.com/ben-slates/mdread" target="_blank" rel="noopener">GitHub Repository</a>
+          <a class="btn" href="https://github.com/ben-slates/mdread/releases/latest" target="_blank" rel="noopener">Releases</a>
+        </div>
+        <div class="media-box">
+          <img src="assets/terminal-demo.svg" alt="mdread terminal demonstration">
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="container">
+        <h2>Installation</h2>
+        <p class="section-desc">Install from the signed APT repository for automatic updates, or use a standalone package.</p>
+
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" data-tab="apt" type="button">APT (Debian / Ubuntu / Kali)</button>
+          <button class="tab-btn" data-tab="deb" type="button">.deb Package</button>
+          <button class="tab-btn" data-tab="arch" type="button">Arch Linux</button>
+          <button class="tab-btn" data-tab="source" type="button">From Source</button>
+        </div>
+
+        <div id="tab-apt" class="tab-panel active">
+          <div class="code-block">
+            <div class="code-bar">
+              <span>Add GPG key and APT source list, then install</span>
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+            </div>
+            <pre>sudo mkdir -p /etc/apt/keyrings
+curl -fsSL https://ben-slates.github.io/mdread/mdread.gpg | sudo tee /etc/apt/keyrings/mdread.gpg > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/mdread.gpg] https://ben-slates.github.io/mdread stable main" | sudo tee /etc/apt/sources.list.d/mdread.list > /dev/null
+sudo apt update
+sudo apt install mdread</pre>
+          </div>
+          <div class="code-block">
+            <div class="code-bar">
+              <span>Update later</span>
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+            </div>
+            <pre>sudo apt update && sudo apt upgrade</pre>
+          </div>
+        </div>
+
+        <div id="tab-deb" class="tab-panel">
+          <div class="code-block">
+            <div class="code-bar">
+              <span>Install downloaded .deb file</span>
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+            </div>
+            <pre>sudo apt install ./mdread_*_all.deb</pre>
+          </div>
+        </div>
+
+        <div id="tab-arch" class="tab-panel">
+          <div class="code-block">
+            <div class="code-bar">
+              <span>Install Arch package</span>
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+            </div>
+            <pre>sudo pacman -U ./mdread-*-any.pkg.tar.zst</pre>
+          </div>
+        </div>
+
+        <div id="tab-source" class="tab-panel">
+          <div class="code-block">
+            <div class="code-bar">
+              <span>Clone and install</span>
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+            </div>
+            <pre>git clone https://github.com/ben-slates/mdread.git
+cd mdread
+./install.sh</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <h2>Features</h2>
+        <p class="section-desc">Designed for fast reading and reliable clipboard workflows in local and remote shells.</p>
+
+        <div class="grid-3">
+          <div class="feature">
+            <h3>One-Click Copy</h3>
+            <p>Every code fence includes an interactive <code>[COPY]</code> button that copies raw commands via Wayland, X11, or OSC 52.</p>
+          </div>
+          <div class="feature">
+            <h3>Command Picker</h3>
+            <p>Run <code>mdread -c file.md</code> to list all code blocks by number and copy any command with one keystroke.</p>
+          </div>
+          <div class="feature">
+            <h3>Plain Print Mode</h3>
+            <p>Use <code>--no-pager</code> or pipe via <code>stdin</code> for syntax-highlighted terminal output without the TUI.</p>
+          </div>
+        </div>
+
+        <div class="media-box">
+          <img src="assets/before-after.svg" alt="Comparison between copying terminal borders and using mdread COPY button">
+        </div>
+      </div>
+    </section>
+
+    <section id="usage">
+      <div class="container">
+        <h2>Usage</h2>
+        <p class="section-desc">Basic commands for reading, extracting snippets, and uninstalling.</p>
+
+        <div class="grid-2">
+          <div class="code-block">
+            <div class="code-bar">
+              <span>Commands</span>
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+            </div>
+            <pre>mdread README.md
+mdread -c README.md
+mdread --no-pager README.md</pre>
+          </div>
+          <div class="code-block">
+            <div class="code-bar">
+              <span>Uninstall</span>
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+            </div>
+            <pre>sudo apt remove mdread
+# Or from source directory:
+./uninstall.sh</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="apt-repo">
+      <div class="container">
+        <h2>APT Repository</h2>
+        <p class="section-desc">GPG-signed Debian repository hosted on GitHub Pages and updated on each release tag.</p>
+
+        <div class="table-wrap">
+          <table>
+            <tr>
+              <th>Base URL</th>
+              <td><code>https://ben-slates.github.io/mdread</code></td>
+            </tr>
+            <tr>
+              <th>Suite / Component</th>
+              <td><code>stable main</code></td>
+            </tr>
+            <tr>
+              <th>Package</th>
+              <td><code>mdread</code></td>
+            </tr>
+            <tr>
+              <th>Architectures</th>
+              <td><code>all</code> (<code>amd64</code>, <code>arm64</code>, <code>armhf</code>, <code>i386</code>, <code>all</code>)</td>
+            </tr>
+            <tr>
+              <th>Signing Key</th>
+              <td><a href="mdread.gpg"><code>mdread.gpg</code></a> &middot; <a href="mdread.asc"><code>mdread.asc</code></a></td>
+            </tr>
+            <tr>
+              <th>Release Metadata</th>
+              <td><a href="dists/stable/InRelease"><code>InRelease</code></a> &middot; <a href="dists/stable/Release"><code>Release</code></a></td>
+            </tr>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>
+        Maintained by
+        <a href="https://github.com/ben-slates" target="_blank" rel="noopener">ben-slates</a>
+        and
+        <a href="https://github.com/msaadraj" target="_blank" rel="noopener">msaadraj</a>
+        &middot; MIT License
+      </span>
+      <span>
+        <a href="https://github.com/ben-slates/mdread" target="_blank" rel="noopener">GitHub</a>
+        &middot;
+        <a href="https://github.com/ben-slates/mdread/releases" target="_blank" rel="noopener">Releases</a>
+      </span>
+    </div>
+  </footer>
+
+  <script>
+    document.querySelectorAll('.tab-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var target = btn.getAttribute('data-tab');
+        document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.remove('active'); });
+        document.querySelectorAll('.tab-panel').forEach(function (p) { p.classList.remove('active'); });
+        btn.classList.add('active');
+        document.getElementById('tab-' + target).classList.add('active');
+      });
+    });
+
+    document.querySelectorAll('[data-copy]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var pre = btn.closest('.code-block').querySelector('pre');
+        navigator.clipboard.writeText(pre.textContent).then(function () {
+          btn.textContent = 'Copied';
+          btn.classList.add('copied');
+          setTimeout(function () {
+            btn.textContent = 'Copy';
+            btn.classList.remove('copied');
+          }, 1600);
+        });
+      });
+    });
+  </script>
+</body>
+</html>

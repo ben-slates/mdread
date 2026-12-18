@@ -1,0 +1,18 @@
+name: mdread
+arch: all
+version: 1.0.0
+maintainer: ben-slates <umerf2700@gmail.com>
+description: CLI Markdown reader with one-click command copying
+homepage: https://github.com/ben-slates/mdread
+license: MIT
+contents:
+  - src: ./mdread
+    dst: /usr/bin/mdread
+    file_info:
+      mode: 0755
+overrides:
+  deb:
+    depends: [python3, python3-rich, python3-textual]
+    recommends: [xclip, wl-clipboard]
+  archlinux:
+    depends: [python, python-rich, python-textual]
